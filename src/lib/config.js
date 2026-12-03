@@ -43,7 +43,8 @@ export const DEFAULTS = {
   // local storage — never synced, never logged. The worker ID is generated
   // once and persisted locally so re-installs keep the same identity.
   gatewayModeEnabled: false,
-  gatewayBaseUrl: '',
+  // Same Mac as Gateway Studio KH: the address is prefilled so nobody has to know it.
+  gatewayBaseUrl: 'http://127.0.0.1:8787',
 };
 
 export { PROVIDER_SETTING_DEFAULTS } from './providers.js';
@@ -109,7 +110,10 @@ export async function getSettings() {
   if (JSON.stringify(saved) !== JSON.stringify(next)) {
     await chrome.storage.sync.set({ [STORAGE_KEY]: next });
   }
-  return { ...DEFAULTS, ...next, ...gateway };
+  const merged = { ...DEFAULTS, ...next, ...gateway };
+  // A blank saved address means "never filled in", not "no Gateway": show this Mac's.
+  if (!merged.gatewayBaseUrl) merged.gatewayBaseUrl = DEFAULTS.gatewayBaseUrl;
+  return merged;
 }
 
 export async function saveSettings(patch) {

@@ -5,13 +5,14 @@ import {
   saveGatewayCredentials,
   DEFAULTS,
 } from '../lib/config.js';
+import { gatewayBindingFingerprint, gatewayConnectionState } from '../lib/gateway-client.js';
 import { initTheme, setTheme } from '../lib/theme.js';
 
 const $ = (id) => document.getElementById(id);
 // Fields that have an input on THIS page. (The voice lives in the side panel,
 // not here — don't list fishVoice or $(f) is null and load() aborts before the
 // buttons are wired.)
-const FIELDS = ['theme', 'gatewayBaseUrl'];
+const FIELDS = ['theme', 'gatewayBaseUrl', 'mode'];
 const CHECKBOX_FIELDS = ['gatewayModeEnabled'];
 
 const COLOR = { ok: '#0a7a0a', warn: '#b56b00', err: '#b00', muted: 'var(--muted)' };
@@ -29,7 +30,26 @@ async function load() {
   $('save').addEventListener('click', save);
   $('grantGateway').addEventListener('click', grantGateway);
   $('testGateway').addEventListener('click', testGateway);
-  $('gatewayBaseUrl').addEventListener('input', refreshGatewayGrantStatus);
+  $('gatewayBaseUrl').addEventListener('input', () => { refreshGatewayGrantStatus(); refreshGatewayState(); });
+  $('gatewayWorkerId').addEventListener('input', refreshGatewayState);
+  $('gatewayWorkerToken').addEventListener('input', refreshGatewayState);
+  $('toggleToken').addEventListener('click', () => {
+    const token = $('gatewayWorkerToken');
+    token.type = token.type === 'password' ? 'text' : 'password';
+    $('toggleToken').textContent = token.type === 'password' ? 'Show token' : 'Hide token';
+  });
+  $('copyToken').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('gatewayWorkerToken').value);
+      showSaved('✓ Token copied');
+    } catch {
+      $('gatewayWorkerToken').type = 'text';
+      $('toggleToken').textContent = 'Hide token';
+      showSaved('Select the token and copy it.');
+    }
+  });
+  await loadGatewayVerified();
+  await refreshGatewayState();
   refreshGatewayGrantStatus();
 
   // Auto-save every field as you edit — no "did it save?" doubt. The explicit
@@ -56,6 +76,28 @@ function showSaved(msg = '✓ Saved') {
   el.style.fontWeight = '600';
   clearTimeout(savedTimer);
   savedTimer = setTimeout(() => (el.textContent = ''), 2500);
+}
+
+// The three states the person can tell apart: not configured, saved (not proven), verified.
+let gatewayVerified = null;
+async function loadGatewayVerified() {
+  gatewayVerified = (await chrome.storage.local.get('gatewayVerified')).gatewayVerified || null;
+}
+async function refreshGatewayState() {
+  const el = $('gatewayState');
+  if (!el) return;
+  const input = {
+    baseUrl: $('gatewayBaseUrl').value.trim(),
+    workerId: $('gatewayWorkerId').value.trim(),
+    token: $('gatewayWorkerToken').value.trim(),
+  };
+  let fingerprint = '';
+  try {
+    if (input.baseUrl && input.workerId && input.token) fingerprint = await gatewayBindingFingerprint(input.baseUrl, input.workerId, input.token);
+  } catch { fingerprint = ''; }
+  const state = gatewayConnectionState({ ...input, verified: gatewayVerified, fingerprint });
+  el.textContent = state.text;
+  el.dataset.state = state.key;
 }
 
 async function save() {
@@ -162,6 +204,10 @@ async function testGateway() {
     await save();
     const result = await chrome.runtime.sendMessage({ type: 'testGatewayConnection' });
     if (!result?.ok) throw new Error(result?.error || 'No response from Gateway.');
+    // The token's authenticated identity is the worker id; show the one Gateway named.
+    if (result.workerId) $('gatewayWorkerId').value = result.workerId;
+    await loadGatewayVerified();
+    await refreshGatewayState();
     showGatewayHealth({ ok: true, at: Date.now() });
   } catch (error) {
     showGatewayHealth({ ok: false, at: Date.now(), error: error.message || error });

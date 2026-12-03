@@ -2,65 +2,78 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Story Studio Audio Generator — Settings</title>
     <link rel="stylesheet" href="../popup/popup.css" />
     <link rel="stylesheet" href="options.css" />
-    <style>
-      /* Center the settings column on the full-width options page. */
-      body { width: 100%; max-width: none; padding: 24px 16px; }
-      .settings-wrap { width: 100%; max-width: 480px; margin: 0 auto; }
-    </style>
     <script src="../lib/theme-preload.js"></script>
   </head>
   <body class="settings-page">
     <div class="settings-wrap">
-    <header class="settings-header"><h1>Story Studio Audio Generator — Settings</h1></header>
+      <header class="settings-header"><h1>Story Studio Audio Generator — Settings</h1></header>
 
-    <section class="settings-section">
-      <span class="settings-section-title">Appearance</span>
-      <label>Theme
-        <select id="theme">
-          <option value="system">System (match OS)</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
-    </section>
+      <section class="settings-section">
+        <span class="settings-section-title">Appearance</span>
+        <label>Theme
+          <select id="theme">
+            <option value="system">System (match OS)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </section>
 
-    <section class="settings-section">
-      <span class="settings-section-title">Gateway Worker (opt-in)</span>
-      <label class="checkbox">
-        <input id="gatewayModeEnabled" type="checkbox" />
-        <span>Enable Gateway third-mode worker</span>
-      </label>
-      <p class="hint">Off by default. When enabled, the extension polls a Relay Gateway for TTS jobs using a local worker token. Jobs are driven through the existing provider tab pipeline; ambiguous failures hold the job for manual review.</p>
-      <label>
-        <span>Gateway URL</span>
-        <input id="gatewayBaseUrl" placeholder="" />
-      </label>
-      <div class="connection-actions">
-        <button id="grantGateway" class="btn" type="button">Grant Gateway access</button>
-        <button id="testGateway" class="btn" type="button">Test Gateway connection</button>
+      <section class="settings-section">
+        <span class="settings-section-title">Gateway Studio</span>
+        <label class="checkbox">
+          <input id="gatewayModeEnabled" type="checkbox" />
+          <span>Enable Gateway audio worker</span>
+        </label>
+        <p class="hint">Off by default. When enabled, the extension polls Gateway Studio for narration jobs using a local worker token. Jobs run through the existing provider tab pipeline; ambiguous failures hold the job for manual review.</p>
+        <label>Gateway address
+          <input id="gatewayBaseUrl" placeholder="http://127.0.0.1:8787" />
+        </label>
+        <p class="hint">On the same Mac as Gateway Studio KH: http://127.0.0.1:8787. A Gateway on another Mac needs that Mac's https address.</p>
+        <label>Worker ID
+          <input id="gatewayWorkerId" maxlength="120" placeholder="From Gateway: Providers → Workers" />
+        </label>
+        <p class="hint">Gateway Studio KH → Providers → Workers → Pair a worker. It must be the id that was paired; Test connection replaces it with the one your token belongs to if they differ.</p>
+        <label>Worker token
+          <input id="gatewayWorkerToken" type="password" autocomplete="new-password" placeholder="Bearer token issued by Gateway" />
+        </label>
+        <p class="hint">Shown once when Gateway pairs the worker; Gateway cannot show it again. Kept in this browser only — copy it here whenever you need it.</p>
+        <div class="settings-actions">
+          <button id="grantGateway" class="btn" type="button">Grant access</button>
+          <button id="testGateway" class="btn" type="button">Test connection</button>
+          <button id="toggleToken" class="btn" type="button">Show token</button>
+          <button id="copyToken" class="btn" type="button">Copy token</button>
+        </div>
+        <div class="connection-feedback">
+          <span id="gatewayState" class="connection-note" aria-live="polite"></span>
+          <span id="gatewayGrantStatus" class="connection-note" aria-live="polite"></span>
+          <span id="gatewayTestStatus" class="connection-note" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <span class="settings-section-title">Mode</span>
+        <label>Working mode
+          <select id="mode">
+            <option value="standalone">Standalone</option>
+            <option value="gateway">Gateway Studio</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <span class="settings-section-title">Flow request ids (advanced)</span>
+        <p class="hint">This extension has none: it drives fish.audio and ElevenLabs through their signed-in web sessions, not Google Flow, so there is no Flow request id to discover or edit.</p>
+      </section>
+
+      <div class="settings-footer">
+        <span id="status" class="muted small" aria-live="polite"></span>
+        <button id="save" class="primary">Save</button>
       </div>
-      <div class="connection-feedback">
-        <span id="gatewayGrantStatus" class="connection-note" aria-live="polite"></span>
-        <span id="gatewayTestStatus" class="connection-note" aria-live="polite"></span>
-      </div>
-      <label>
-        <span>Worker Token</span>
-        <input id="gatewayWorkerToken" type="password" autocomplete="new-password" placeholder="Bearer token issued by the Gateway" />
-      </label>
-      <label>
-        <span>Worker ID</span>
-        <input id="gatewayWorkerId" placeholder="Unique worker identifier" />
-      </label>
-      <p class="hint">Token and worker ID stay in this browser profile only — never synced, never logged.</p>
-    </section>
-
-    <div class="row end settings-footer">
-      <span id="status" class="muted small"></span>
-      <button id="save" class="primary">Save</button>
-    </div>
     </div>
 
     <script type="module" src="options.js"></script>

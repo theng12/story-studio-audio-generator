@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.38 — 2026-12-03
+- Settings can prove the Gateway connection: **Test connection** says in plain words whether the worker is connected and claiming, the token was refused, browser workers are switched off, or Gateway is unreachable. A successful read takes the worker id from the token, so a typed id cannot silently disagree with what Gateway paired.
+- The Gateway address is prefilled with http://127.0.0.1:8787 for this Mac; another Mac's https address is explained in the hint.
+- Every Gateway field carries its own hint, and the token has Show and Copy actions because Gateway stores only its hash and cannot show it again.
+- The panel and Settings show three states that never read the same: **Not configured**, **Saved, not verified**, **Verified and claiming**. The panel also reads the address saved in Settings, not only the one Relay seeds.
+- Settings is one layout across all three generator extensions: Appearance, then Gateway Studio, then Mode, with the advanced block last.
+
 Older releases are in `git log`.
 
 ## 0.7.37 — 2026-11-24

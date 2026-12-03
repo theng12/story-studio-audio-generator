@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGatewayClient, gatewayBindingFingerprint, prepareAudioInventory, validateHealthResponse, validateTtsJob } from '../src/lib/gateway-client.js';
+import { buildGatewayClient, gatewayBindingFingerprint, gatewayConnectionState, prepareAudioInventory, validateHealthResponse, validateTtsJob } from '../src/lib/gateway-client.js';
 const job = { jobId: 'audio/a', kind: 'audio', provider: 'fish', voice: 'v1', text: 'Hello.', model: 's2.1-pro' };
 
 test('actual settings migration keeps the third mode and moves Gateway configuration out of sync', async () => {
@@ -35,11 +35,19 @@ test('strict audio schema rejects absent model/kind and invalid supplied choices
   assert.equal(validateTtsJob(job, { knownModels: ['other'] }).ok, false);
 });
 
-test('health requires exact identity and a finite positive upload limit', () => {
+test('health requires an identity and a finite positive upload limit, and reports the worker id', () => {
   const health = { ok: true, workerId: 'worker', kind: 'audio', maxResultBytes: 100 };
-  const expected = { workerId: 'worker', kind: 'audio' };
-  assert.equal(validateHealthResponse(health, expected).ok, true);
-  for (const patch of [{ ok: 1 }, { workerId: undefined }, { kind: 'video' }, { maxResultBytes: 0 }, { maxResultBytes: NaN }]) assert.equal(validateHealthResponse({ ...health, ...patch }, expected).ok, false);
+  // The token's id is authoritative: it is returned so the caller replaces a typed id with it.
+  assert.deepEqual(validateHealthResponse(health, { kind: 'audio' }), { ok: true, workerId: 'worker' });
+  for (const patch of [{ ok: 1 }, { workerId: undefined }, { workerId: '   ' }, { kind: 'video' }, { maxResultBytes: 0 }, { maxResultBytes: NaN }]) assert.equal(validateHealthResponse({ ...health, ...patch }, { kind: 'audio' }).ok, false);
+});
+
+test('the three connection states never read the same', () => {
+  const saved = { baseUrl: 'http://127.0.0.1:8787', workerId: 'audio-worker', token: 'ekw_x' };
+  assert.equal(gatewayConnectionState({ baseUrl: '', workerId: '', token: '' }).key, 'unconfigured');
+  assert.equal(gatewayConnectionState(saved).key, 'saved');
+  assert.equal(gatewayConnectionState({ ...saved, verified: { fingerprint: 'other' }, fingerprint: 'mine' }).key, 'saved');
+  assert.equal(gatewayConnectionState({ ...saved, verified: { fingerprint: 'mine' }, fingerprint: 'mine' }).key, 'verified');
 });
 
 const INVENTORY_HEALTH = { audioInventoryMaxAgeSeconds: 90, audioInventoryMaxBytes: 1048576 };
@@ -153,5 +161,18 @@ test('a quote preview is returned as a preview and never as work', async () => {
     await assert.rejects(client.claim('worker'), (error) => error.message.includes('preview'));
     globalThis.fetch = async () => Response.json({ job: null });
     await assert.rejects(client.claim('worker'), (error) => error.message.includes('no job ID'));
+  } finally { globalThis.fetch = original; }
+});
+
+test('a refused token, a switched-off Gateway and a dead network read differently', async () => {
+  const original = globalThis.fetch;
+  const client = buildGatewayClient('http://127.0.0.1:8787', 'ekw_fixture');
+  try {
+    globalThis.fetch = async () => new Response('{}', { status: 401 });
+    await assert.rejects(client.health(), /Token refused \(HTTP 401\)/);
+    globalThis.fetch = async () => new Response('{}', { status: 404 });
+    await assert.rejects(client.health(), /browser workers are switched off/);
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await assert.rejects(client.health(), /unreachable/);
   } finally { globalThis.fetch = original; }
 });

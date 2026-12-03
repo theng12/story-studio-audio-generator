@@ -19,12 +19,44 @@ export function validateTtsJob(job, { knownVoices = [], knownModels = [] } = {})
   if (job.autoTag !== undefined && typeof job.autoTag !== 'boolean') return { ok: false, error: 'Audio tags must be on or off.' };
   return { ok: true };
 }
-export function validateHealthResponse(json, { workerId, kind } = {}) {
-  if (json?.ok !== true || json.workerId !== workerId || json.kind !== kind ||
+// The token's authenticated identity is the worker id, so a health read reports it and the
+// caller replaces any typed id with it rather than refusing: a typed id that disagrees is the
+// silent failure this worker used to sit in.
+export function validateHealthResponse(json, { kind } = {}) {
+  const workerId = typeof json?.workerId === 'string' ? json.workerId.trim() : '';
+  if (json?.ok !== true || !workerId || json.kind !== kind ||
       !Number.isSafeInteger(json.maxResultBytes) || json.maxResultBytes <= 0) {
     return { ok: false, error: 'Gateway health identity or upload limit is unavailable.' };
   }
-  return { ok: true };
+  return { ok: true, workerId };
+}
+
+// The one place the panel and Settings agree on what the saved connection is.
+// `verified` is stamped by the worker only after a real health read, and carries a fingerprint of
+// the exact address + worker id + token, so editing any of them drops back to "not verified".
+export function gatewayConnectionState({ baseUrl, workerId, token, verified, fingerprint }) {
+  if (!String(baseUrl || '').trim() || !String(workerId || '').trim() || !String(token || '').trim()) {
+    return { key: 'unconfigured', text: 'Not configured — fill in the address, worker id and token.' };
+  }
+  if (verified && fingerprint && verified.fingerprint === fingerprint) {
+    return { key: 'verified', text: 'Verified and claiming — Gateway answered with this worker.' };
+  }
+  return { key: 'saved', text: 'Saved, not verified — press Test connection.' };
+}
+
+// Gateway's own answer, said in the words a person can act on. Only transport answers are
+// translated; a settings error (bad address, missing token) keeps its own message.
+export function gatewayFailureReason(error) {
+  const status = Number(error?.status);
+  if (status === 401 || status === 403) {
+    return `Token refused (HTTP ${status}) — Gateway does not recognise this token. Copy it again from when the worker was paired, or pair a new worker.`;
+  }
+  if (status === 404) return 'Gateway answered HTTP 404 — browser workers are switched off in Gateway Studio KH (Providers → Workers).';
+  if (status) return `Gateway answered HTTP ${status}; the Gateway window has the reason.`;
+  if (error?.name === 'TypeError' || error?.name === 'AbortError') {
+    return 'Gateway unreachable — network error or timeout. Is Gateway Studio KH running at that address?';
+  }
+  return error?.message || 'Gateway connection failed.';
 }
 export function prepareAudioInventory(observations, workerId, health, now = Date.now()) {
   const maxAgeSeconds = health?.audioInventoryMaxAgeSeconds;
@@ -91,7 +123,14 @@ export function buildGatewayClient(baseUrl, token) {
     return result;
   }
   return {
-    async health() { const raw = await request('/api/workers/health', { timeoutMs: 8000 }); return { ok: raw.ok === true, raw }; },
+    async health() {
+      try {
+        const raw = await request('/api/workers/health', { timeoutMs: 8000 });
+        return { ok: raw.ok === true, raw };
+      } catch (error) {
+        throw new Error(gatewayFailureReason(error));
+      }
+    },
     async telemetry(workerId, observation) {
       if (typeof workerId !== 'string' || !workerId.trim() || workerId.length > 120) throw new Error('Worker ID must contain 1 to 120 characters.');
       return accepted(await request('/api/workers/telemetry', { json: { workerId, kind: GATEWAY_KIND, ...observation } }));

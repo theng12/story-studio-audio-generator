@@ -8,7 +8,7 @@
 // Strictly sequential — only ever one fish.audio generation in flight, so the
 // site is never flooded no matter how much you queue.
 
-import { getGatewayCredentials, getSettings, getProviderSettings, providerCooldown } from './lib/config.js';
+import { getGatewayCredentials, saveGatewayCredentials, getSettings, getProviderSettings, providerCooldown } from './lib/config.js';
 import { PROVIDERS, assertProviderSettingsSnapshot, buildElevenVoiceSettings, createElevenInventory, createFishInventory } from './lib/providers.js';
 import { artifactDescriptor, artifactsForDiscardedItems, deleteAudioArtifact, deleteAudioArtifacts, getAudioArtifact, putAudioArtifact, sweepOrphanedAudioArtifacts } from './lib/audio-artifacts.js';
 import { RECOVERY_REVIEW_MESSAGE, canHandleInFlightFailure, isAmbiguousBridgeFailure, markGeneratedAudioPersistenceFailure, recoverQueueAfterRestart, retryQueueItem, workKindForQueueItem } from './lib/queue-recovery.js';
@@ -734,13 +734,22 @@ async function gatewayConnection(expectedBinding) {
   const settings = await getSettings();
   if (settings.gatewayModeEnabled !== true || settings.mode !== 'gateway') throw new Error('Select Gateway Studio mode and enable its worker first.');
   const creds = await getGatewayCredentials();
-  if (!creds.workerId || creds.workerId.length > 120) throw new Error('Set the Gateway worker ID (at most 120 characters).');
-  const binding = await gatewayBindingFingerprint(settings.gatewayBaseUrl, creds.workerId, creds.token);
-  if (expectedBinding && binding !== expectedBinding) throw new Error('Gateway connection changed; retained work will not be redirected.');
+  if (typeof creds.workerId !== 'string' || creds.workerId.length > 120) throw new Error('Set the Gateway worker ID (at most 120 characters).');
   const client = buildGatewayClient(settings.gatewayBaseUrl, creds.token);
   const health = await client.health();
-  const validation = validateHealthResponse(health.raw, { workerId: creds.workerId, kind: GATEWAY_KIND });
+  const validation = validateHealthResponse(health.raw, { kind: GATEWAY_KIND });
   if (!validation.ok) throw new Error(validation.error);
+  // The token's authenticated identity is the worker id; a typed id that disagrees is replaced
+  // instead of sitting in a silent HTTP 403 on every claim.
+  if (validation.workerId !== creds.workerId) {
+    creds.workerId = validation.workerId;
+    await saveGatewayCredentials({ workerId: creds.workerId });
+  }
+  const binding = await gatewayBindingFingerprint(settings.gatewayBaseUrl, creds.workerId, creds.token);
+  if (expectedBinding && binding !== expectedBinding) throw new Error('Gateway connection changed; retained work will not be redirected.');
+  await chrome.storage.local.set({
+    gatewayVerified: { fingerprint: binding, workerId: creds.workerId, kind: GATEWAY_KIND, at: Date.now() },
+  });
   return { settings, creds, binding, client, health: health.raw };
 }
 async function mapGatewayJobToProduceShape(job, audioInventory) {
@@ -902,8 +911,17 @@ async function gatewayHealthTest() {
   const creds = await getGatewayCredentials();
   const client = buildGatewayClient(settings.gatewayBaseUrl, creds.token);
   const health = await client.health();
-  const validation = validateHealthResponse(health.raw, { workerId: creds.workerId, kind: GATEWAY_KIND });
-  return validation.ok ? { ok: true, at: Date.now(), maxResultBytes: health.raw.maxResultBytes } : validation;
+  const validation = validateHealthResponse(health.raw, { kind: GATEWAY_KIND });
+  if (!validation.ok) return validation;
+  if (validation.workerId !== creds.workerId) {
+    creds.workerId = validation.workerId;
+    await saveGatewayCredentials({ workerId: creds.workerId });
+  }
+  const fingerprint = await gatewayBindingFingerprint(settings.gatewayBaseUrl, creds.workerId, creds.token);
+  await chrome.storage.local.set({
+    gatewayVerified: { fingerprint, workerId: creds.workerId, kind: GATEWAY_KIND, at: Date.now() },
+  });
+  return { ok: true, at: Date.now(), maxResultBytes: health.raw.maxResultBytes, workerId: creds.workerId };
 }
 
 // MV3 workers are routinely suspended while idle. A durable alarm restores
